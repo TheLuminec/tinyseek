@@ -77,7 +77,8 @@ def export(run: Path, calib_images: int, eval_images: int, target: str, eval_set
     """Quantize ``run``'s last.pt for ESP-DL and write model.espdl, model_meta.json, export.json.
 
     ``quant`` is ``w8a8`` (int8, with any layer that breaks ESP-DL's exponent rule moved to
-    int16) or ``w16a16`` (every layer int16: lossless on the held-out photos, slower).
+    int16) or ``w16a16`` (every layer int16: lossless on the held-out photos in simulation, but
+    not runnable on esp-dl 3.3.11, which has no int16 Resize; a warning is printed).
     ``int16_layers`` names extra layers to run in int16 (mixed precision). ``out_dir`` writes
     the export elsewhere, with copies of config.yaml and last.pt so it is a complete run
     directory for staging; by default it goes into the run itself. export.json records the
@@ -162,6 +163,13 @@ def export(run: Path, calib_images: int, eval_images: int, target: str, eval_set
               "calib_images": len(calib), "source_run": str(run)}
     if in_w != in_h:  # a square export.json stays as it always was
         result.update(size_fields(size))
+    info_file = out_file.with_suffix(".info")
+    if info_file.exists():  # int16 Resize ops do not run on esp-dl 3.3.11 (every w16a16 export has them)
+        from tinyseek.deploy.stage import warn_int16_resize
+
+        unsupported = warn_int16_resize(out_dir, info_file.read_text())
+        if unsupported:
+            result["int16_resize_ops"] = unsupported
 
     if eval_images:
         name = eval_set or next(iter(cfg["eval"]["sets"]))

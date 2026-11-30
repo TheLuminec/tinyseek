@@ -162,9 +162,10 @@ def model_sidecar(prompt: str, run: Path, threshold: float | None) -> dict:
     }
     if (run / "model.info").exists():
         from tinyseek.deploy.reference import io_bits
-        from tinyseek.deploy.stage import check_io_shapes, graph_io
+        from tinyseek.deploy.stage import check_io_shapes, graph_io, warn_int16_resize
 
         inp, out = graph_io((run / "model.info").read_text())
+        warn_int16_resize(run, (run / "model.info").read_text())  # esp-dl 3.3.11 cannot run those
         check_io_shapes(run, inp, out, wh, meta["stride"])
         for dtype in (inp.dtype, out.dtype):
             io_bits(dtype)  # the board runs INT8 or INT16 I/O only

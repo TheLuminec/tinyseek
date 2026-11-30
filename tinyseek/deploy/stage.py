@@ -60,6 +60,28 @@ def graph_io(info_text: str) -> tuple[TensorInfo, TensorInfo]:
     return inp, out
 
 
+def int16_resize_ops(info_text: str) -> list[str]:
+    """Resize ops of an esp-ppq ``model.info`` that run in int16.
+
+    esp-dl 3.3.11 (the version arduino-esp32 3.3.12 ships) has no int16 Resize: the body of
+    ``dl::base::resize<int16_t>`` is commented out, so the op's output is never written and the
+    board computes the model wrongly while the PC simulation stays correct. The student's two
+    top-down upsamples are Resize ops, so every w16a16 export is affected; w8a8 exports keep
+    them in int8 (only convolutions are moved to int16 by the exponent rule).
+    """
+    return re.findall(r"^\s*%(\S+) = Resize\[[^\]]*quant_type = 'S16'", info_text, re.MULTILINE)
+
+
+def warn_int16_resize(run: Path, info_text: str) -> list[str]:
+    """Print a warning if the model has int16 Resize ops; returns their names."""
+    ops = int16_resize_ops(info_text)
+    if ops:
+        print(f"WARNING {run}: {len(ops)} Resize op(s) run in int16 ({', '.join(ops)}). esp-dl 3.3.11 does not "
+              "implement int16 Resize, so the board will compute this model wrongly although the PC simulation "
+              "is right. Use a w8a8 export (with QAT) on the board.", flush=True)
+    return ops
+
+
 def check_io_shapes(run: Path, inp: TensorInfo, out: TensorInfo, wh: tuple[int, int], stride: int) -> None:
     """The exported graph's input must be [1, height, width, 3] for the size in model_meta.json.
 
@@ -125,6 +147,7 @@ def stage_model(name: str, run: Path, card: Path, expected: Path, cases: list[tu
     cfg = load_config(run / "config.yaml")
     meta = json.loads((run / "model_meta.json").read_text())
     inp, out = graph_io((run / "model.info").read_text())
+    warn_int16_resize(run, (run / "model.info").read_text())  # esp-dl 3.3.11 cannot run those
     size = fields_wh(meta)  # (width, height); the model's tensors are NHWC, height first
     check_io_shapes(run, inp, out, size, meta["stride"])
     in_bits, out_bits = io_bits(inp.dtype), io_bits(out.dtype)  # int16 for a w16a16 export

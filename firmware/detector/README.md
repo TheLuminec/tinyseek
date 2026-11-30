@@ -58,11 +58,31 @@ Use the same settings as `../perf_eval_arduino` (its README explains each one).
 ```bash
 cd ~/Projects/tinyseek
 ~/.venvs/tinyseek/bin/python -m tinyseek.deploy.detector_card \
-  --model runs/backpack/heldout_qwen21_turbo_far_v1_only_tone_px192/seed0 \
-  --threshold backpack=0.3 \
+  --model backpack=runs/backpack/qat_far_v1_v2_zimage_tone_256x192/seed2 \
+  --model person=runs/person/qat_person_v1_zimage_tone_plus_real_t0.2_256x192/seed0 \
+  --model cup=runs/cup/qat_cup_v1_v2_tone_plus_real_320x256/seed2 \
+  --model backpack_192=runs/backpack/qat_far_v1_v2_tone/seed0 \
+  --model person_192=runs/person/qat_person_v1_tone_plus_real_t0.2/seed0 \
+  --model cup_192=runs/backpack/qat_cup_heldout_qwen21_turbo_cup_v1_only_tone_plus_real/seed0 \
+  --prompt backpack \
   --replay-ann data/esp32cam/reviewed_labels_s013_014.json --replay-images data/esp32cam/raw \
-  --out runs/deploy/detector_card
+  --out runs/deploy/detector_card_v3
 ```
+
+That is the card of 2026-11-29 (`detector_card_v3`). `backpack`, `person` and `cup` are the
+most accurate int8 models and use 4:3 inputs (256x192, 256x192 and 320x256), which have not
+run on the board yet. `backpack_192`, `person_192` and `cup_192` are the square 192x192
+models, the input shape `perf_eval_arduino` has already run. If a 4:3 model fails to load
+or misbehaves, type `prompt backpack_192` in the serial monitor and report the error line.
+
+| Model | Input | int8 AP@0.5 (held-out photos) | Detect threshold | Estimated inference |
+| --- | --- | --- | --- | --- |
+| `backpack` | 256x192 | 0.494 | 0.35 | 0.59 s |
+| `person` | 256x192 | 0.724 | 0.35 | 0.59 s |
+| `cup` | 320x256 | 0.376 | 0.30 | 0.99 s |
+| `backpack_192` | 192x192 | 0.497 | 0.40 | 0.45 s (measured) |
+| `person_192` | 192x192 | 0.594 | 0.35 | 0.45 s |
+| `cup_192` | 192x192 | 0.180 | 0.35 | 0.45 s |
 
 - **Several prompts:** repeat `--model`. The prompt name comes from the run's
   `model_meta.json`; write `name=run_dir` to choose another name.
@@ -78,8 +98,8 @@ cd ~/Projects/tinyseek
   that the board can decode, renamed `00000.jpg`, `00001.jpg`, ... in label-file order.
   Progressive, grayscale and larger-than-800x600 files are skipped and listed in
   `card.json`.
-- **Cost:** CPU only, seconds. Without a replay set the card holds about 1 MB per model;
-  227 photos add about 25 MB.
+- **Cost:** CPU only, seconds. The card holds about 0.65 MB per model; the 227 replay
+  photos add about 7 MB.
 
 Then copy the `tinyseek` folder to the root of the FAT32 card:
 
@@ -374,3 +394,14 @@ path, which perf_eval measured on 8 photos x 2 models x 3 runs.
 - A rectangular model on the board: that esp-dl 3.3.11 loads and runs an export whose
   input is [1, 192, 256, 3] with output identical to the PC simulation, its inference time
   and its memory. Only square models (128 and 192 px) have run on the board.
+- Memory with the 320x256 `cup` model. With the staged defaults (`pipeline=0`, Wi-Fi off) a
+  rough sum is about 6.4 MB of the 8 MB PSRAM; with `pipeline=1` (a second 1.44 MB frame
+  slot) and Wi-Fi it comes to about 8 MB, so loading may fail there. Watch the `after_load`
+  memory line the first time `cup` loads, and keep `pipeline=0` for it until that is known.
+
+**Do not put an all-int16 (`--quant w16a16`) model on the board.** esp-dl 3.3.11 has no
+int16 Resize (`dl::base::resize<int16_t>` is an empty function in its sources), and the
+student's two upsampling layers are Resize ops, so the board would compute such a model
+wrongly while the PC simulation still reports the right AP. The export and staging tools
+print a warning for these models. The int8 (w8a8) models on the card keep Resize in int8;
+only some convolutions run in int16, which the board has already reproduced exactly.
