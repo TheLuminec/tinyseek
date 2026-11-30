@@ -170,6 +170,82 @@ HELDOUT_FIGURES = (
 )
 
 
+# Sprint of 2026-11-25..30: (prompt, test photos, boxes, ((run condition, chart label), ...)), each
+# condition read from runs/<prompt>/<condition>/seed*/eval.json (float, held-out sessions).
+PERSON_SET = "heldout_qwen21_turbo_person_v1_only_tone"
+SPRINT_STEPS = (
+    ("backpack", 227, 271, (
+        (f"{FAR}_only_tone_px192", "1,000 Qwen, 192 px"),
+        ("heldout_far_v1_v2_tone", "2,000 Qwen, 192 px"),
+        ("heldout_far_v1_v2_tone_px256", "2,000 Qwen, 256 px"),
+        ("heldout_far_v1_v2_tone_256x192", "2,000 Qwen, 256x192"),
+        ("heldout_far_v1_v2_zimage_tone_256x192", "2,000 Qwen + 1,000 Z-Image, 256x192"))),
+    ("cup", 111, 136, (
+        ("heldout_real_only", "COCO only, 192 px"),
+        ("heldout_qwen21_turbo_cup_v1_only_tone_plus_real", "1,000 Qwen + COCO, 192 px"),
+        ("heldout_cup_v1_v2_tone_plus_real_px256", "2,000 Qwen + COCO, 256 px"),
+        ("heldout_cup_v1_v2_tone_plus_real_288x224", "2,000 Qwen + COCO, 288x224"),
+        ("heldout_cup_v1_v2_tone_plus_real_320x256", "2,000 Qwen + COCO, 320x256"),
+        ("heldout_cup_v1_v2_zimage_tone_plus_real_320x256", "+ 1,000 Z-Image, 320x256"))),
+    ("person", 118, 83, (
+        ("heldout_real_only", "COCO only, 192 px"),
+        (PERSON_SET, "1,000 Qwen, teacher 0.3, 192 px"),
+        (f"{PERSON_SET}_t0.2", "1,000 Qwen, teacher 0.2, 192 px"),
+        (f"{PERSON_SET}_plus_real_t0.2", "1,000 Qwen + COCO, 192 px"),
+        (f"{PERSON_SET}_plus_real_t0.2_256x192", "1,000 Qwen + COCO, 256x192"),
+        ("heldout_person_v1_zimage_tone_plus_real_t0.2_256x192", "+ 1,000 Z-Image, 256x192"))),
+)
+# The models on the detector SD card: prompt -> (QAT run condition, float source condition, input, data).
+SPRINT_FINAL = {
+    "backpack": ("qat_far_v1_v2_zimage_tone_256x192", "heldout_far_v1_v2_zimage_tone_256x192", "256x192",
+                 "2,000 Qwen + 1,000 Z-Image images, synthetic only"),
+    "cup": ("qat_cup_v1_v2_tone_plus_real_320x256", "heldout_cup_v1_v2_tone_plus_real_320x256", "320x256",
+            "2,000 Qwen images + COCO"),
+    "person": ("qat_person_v1_zimage_tone_plus_real_t0.2_256x192",
+               "heldout_person_v1_zimage_tone_plus_real_t0.2_256x192", "256x192",
+               "1,000 Qwen + 1,000 Z-Image images (teacher 0.2) + COCO"),
+}
+
+
+def seed_values(runs: Path, prompt: str, condition: str, file: str = "eval.json") -> list[float]:
+    """Held-out AP@0.5 of every seed of a run condition (eval.json), or its int8 AP (export.json)."""
+    out = []
+    for seed in sorted((runs / prompt / condition).glob("seed*")):
+        path = seed / file
+        if path.exists():
+            doc = json.loads(path.read_text())
+            value = doc.get("ap50_int8") if file == "export.json" else doc.get("esp32_heldout", {}).get("ap50")
+            if value is not None:
+                out.append(float(value))
+    return out
+
+
+def sprint_sections(runs: Path) -> tuple[list[dict], list[dict]]:
+    """Headline rows (deployed int8 models) and one bar figure per prompt for the sprint."""
+    headline, bars = [], []
+    for prompt, photos, boxes, steps in SPRINT_STEPS:
+        rows = [{"label": label, "value": round(float(np.mean(v)), 5), "ci": [round(min(v), 4), round(max(v), 4)]}
+                for cond, label in steps if (v := seed_values(runs, prompt, cond))]
+        if rows:
+            top = max(r["ci"][1] for r in rows)
+            bars.append({"id": f"sprint_{prompt}_steps", "unit": "AP@0.5", "better": "higher", "decimals": 3,
+                         "title": f"Sprint: {prompt} AP@0.5 on held-out camera photos ({photos} photos, {boxes} boxes), float",
+                         "ci_label": "seed min-max", "domain": [0, round(min(1.0, top * 1.15), 2)], "rows": rows})
+        qat, source, shape, data = SPRINT_FINAL[prompt]
+        int8, flt = seed_values(runs, prompt, qat, "export.json"), seed_values(runs, prompt, source)
+        if int8 and flt:
+            headline.append({
+                "id": f"sprint_{prompt}_int8_ap50", "group": "Deployed int8 detectors (sprint, held-out camera photos)",
+                "result": f"AP@0.5 ({prompt}), int8 after QAT, {shape}",
+                "metric": f"mean over {len(int8)} seeds, {photos} hand-reviewed photos of held-out sessions", "n": photos,
+                "value": round(float(np.mean(int8)), 4), "ci": [round(min(int8), 4), round(max(int8), 4)],
+                "ci_label": "seed min-max", "chance": None,
+                "comparator": {"label": "float model", "value": round(float(np.mean(flt)), 4)},
+                "compliance": f"{data}; the exported graph, which the board reproduces bit for bit; data mix, "
+                              "input shape and thresholds were chosen on these sessions"})
+    return headline, bars
+
+
 def seed_range(cell: dict) -> list[float]:
     return [round(min(cell["values"]), 4), round(max(cell["values"]), 4)]
 
@@ -339,8 +415,16 @@ def build(args: argparse.Namespace) -> dict:
             bars.append({"id": bar_id, "title": title, "unit": "AP@0.5", "better": "higher", "decimals": 3,
                          "ci_label": "seed min-max", "domain": [0, round(min(1.0, top * 1.15), 2)], "rows": rows})
 
+    sprint_headline, sprint_bars = sprint_sections(Path(args.runs))
+    headline += sprint_headline
+    bars += sprint_bars
+
     def ap(run: str) -> str:
         return f"{np.mean(held[run]['ap50']['values']):.3f}" if run in held else "n/a"
+
+    def sprint_ap(prompt: str, condition: str, file: str = "eval.json") -> str:
+        values = seed_values(Path(args.runs), prompt, condition, file)
+        return f"{np.mean(values):.3f}" if values else "n/a"
 
     dotbars = [{
         "id": "clip_sim_by_setting", "title": "CLIP similarity of generated images to real ESP32 photos",
@@ -399,10 +483,35 @@ def build(args: argparse.Namespace) -> dict:
          "key_result": f"125 / 250 / 500 / 1,000 images: {ap(FAR + '_only_tone_n125')} / {ap(FAR + '_only_tone_n250')} / "
                        f"{ap(FAR + '_only_tone_n500')} / {ap(FAR + '_only_tone')}; input 160 / 192 / 256 px: "
                        f"{ap(FAR + '_only_tone_px160')} / {ap(FAR + '_only_tone_px192')} / {ap(FAR + '_only_tone_px256')}"},
-        {"title": "On-device latency at 128 and 192 px", "status": "registered", "status_text": "next",
-         "key_result": "decides whether the 192 px input can be adopted"},
-        {"title": "Domain LoRA v3 (more photos of people)", "status": "registered",
-         "status_text": "waiting for photos", "key_result": "v2 rarely draws people; person still uses v1"},
+        {"title": "On-device latency at 128 and 192 px", "status": "closed", "status_text": "2026-11-16, on the board",
+         "key_result": "inference 448 ms at 192 px, 198 ms at 128 px; 1.09 s per frame end to end at 192 px; "
+                       "board output identical to the simulated int8 graph"},
+        {"title": "int8 quantization: quantization-aware training", "status": "closed", "status_text": "2026-11-26",
+         "key_result": "plain int8 lost 0.12-0.33 AP on backpack and erased cups; QAT int8 is within about "
+                       "0.03 of float"},
+        {"title": "Person detector (Qwen scenes, teacher threshold 0.2)", "status": "closed",
+         "status_text": "2026-11-28",
+         "key_result": f"held-out AP@0.5: COCO only {sprint_ap('person', 'heldout_real_only')}, synthetic only "
+                       f"{sprint_ap('person', PERSON_SET + '_t0.2')}, both "
+                       f"{sprint_ap('person', PERSON_SET + '_plus_real_t0.2')}; at teacher 0.3 only 211 of 1,000 "
+                       "images kept a label"},
+        {"title": "Input size and 4:3 input shapes", "status": "closed", "status_text": "2026-11-28",
+         "key_result": f"backpack 192 px {sprint_ap('backpack', 'heldout_far_v1_v2_tone')} -> 256x192 "
+                       f"{sprint_ap('backpack', 'heldout_far_v1_v2_tone_256x192')}; person "
+                       f"{sprint_ap('person', PERSON_SET + '_plus_real_t0.2')} -> "
+                       f"{sprint_ap('person', PERSON_SET + '_plus_real_t0.2_256x192')}; cup 192 px "
+                       f"{sprint_ap('cup', 'heldout_cup_v1_v2_tone_plus_real')} -> 320x256 "
+                       f"{sprint_ap('cup', 'heldout_cup_v1_v2_tone_plus_real_320x256')}"},
+        {"title": "Second generator: Z-Image Turbo", "status": "closed", "status_text": "2026-11-29",
+         "key_result": "adds to the Qwen sets for backpack and person after quantization; no gain for cup"},
+        {"title": "Deployed int8 models (detector SD card v3)", "status": "closed", "status_text": "2026-11-29",
+         "key_result": "; ".join(f"{p} {SPRINT_FINAL[p][2]} int8 {sprint_ap(p, SPRINT_FINAL[p][0], 'export.json')}"
+                                 for p in SPRINT_FINAL)},
+        {"title": "Board run of the 4:3 models and the live detector", "status": "registered",
+         "status_text": "needs the board",
+         "key_result": "256x192 and 320x256 have not run on the board; estimated 0.59 s and 0.99 s of inference"},
+        {"title": "Fresh test session from a new place", "status": "registered", "status_text": "needs photos",
+         "key_result": "the held-out sessions were used for every sprint choice, so a new session is the real test"},
     ]
     notes = [
         ("Caveat: the domain LoRA that styled the synthetic images was trained on the same ESP32 photos used "
@@ -419,6 +528,12 @@ def build(args: argparse.Namespace) -> dict:
          "other sessions, not from the held-out ones; 160 and 192 px pass the model budget check but "
          "on-device latency is not measured, and 256 px does not fit; all of these detectors score about "
          "0.00-0.01 on COCO val2017. Qwen Image 2.1 is under a research, non-commercial licence."),
+        ("Sprint figures (2026-11-25 to 11-30): float AP@0.5 on each prompt's held-out sessions (backpack "
+         "013/014, cup 016/017, person 006+011), bars = mean over seeds 0-2, whiskers = seed min-max. The "
+         "headline int8 rows are the QAT exports of the models on the SD card. Data mixes, input shapes, "
+         "teacher thresholds and detect thresholds were all chosen on these sessions, so they are development "
+         "numbers; the 256x192 and 320x256 models have not run on the board. 256 px cost in the earlier "
+         "input-size figure says 'over budget': that limit was revised after the board was measured."),
         ("Image-source sweep: synthetic-only detectors score ~0 on camera photos without the domain LoRA, "
          "even with the camera's distortion, colour and noise simulated; with it, 0.128 (1,000 images, this "
          "figure) to 0.200 (2,000 curated images: the backpack synth_only row of the training-condition "
@@ -459,6 +574,7 @@ def main() -> None:
     parser.add_argument("--verdicts", default="data/review/verdicts/real_esp32cam.json",
                         help="gallery verdict export for the real photos")
     parser.add_argument("--review-threshold", type=float, default=0.2)
+    parser.add_argument("--runs", default="runs", help="runs directory (the sprint figures read run folders)")
     parser.add_argument("--synth-set", default="sd15_lcm_esp32v2")
     parser.add_argument("--synth-status", default="closed",
                         choices=["running", "closed", "fail", "partial", "registered", "reference"])

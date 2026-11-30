@@ -16,39 +16,52 @@ text prompt
 The only hand-labeled data are test photos from the board's own camera, used to measure the
 result and never to train.
 
-## Results so far (2026-11-27)
+## Results (2026-11-29)
 
 AP@0.5 on camera photos from sessions that no training step saw, mean of seeds 0-2 unless a
 seed is named. Float numbers are the PyTorch model; int8 is the exported graph, which the board
-reproduces bit for bit.
+reproduces bit for bit. The last row of each prompt is the model on the SD card.
 
 | Prompt (test photos) | Training data | Input | Float | int8 after QAT |
 |---|---|---|---|---|
 | backpack (227 photos, 271 boxes) | COCO only, 6,910 images | 128 px | 0.161 | |
-| | 1,000 synthetic | 128 px | 0.340 | |
 | | 1,000 synthetic | 192 px | 0.470 | 0.431 |
-| | 2,000 synthetic | 192 px | 0.489 | 0.455 (seed 0: 0.497) |
+| | 2,000 synthetic | 192 px | 0.489 | 0.455 |
+| | 2,000 synthetic | 256x192 | 0.535 | 0.505 |
+| | 3,000 synthetic, two generators | 256x192 | 0.535 | 0.505 |
 | cup (111 photos, 136 boxes) | COCO only, 7,500 images | 192 px | 0.124 | |
-| | 1,000 synthetic | 192 px | 0.046 | |
 | | 1,000 synthetic + COCO | 192 px | 0.187 | 0.180 (seed 0) |
-| person | in progress | | | |
+| | 2,000 synthetic + COCO | 256 px | 0.295 | 0.316 |
+| | 2,000 synthetic + COCO | 320x256 | 0.381 | 0.406 |
+| person (118 photos, 83 boxes) | COCO only, 7,500 images | 192 px | 0.512 | |
+| | 1,000 synthetic | 192 px | 0.556 | |
+| | 1,000 synthetic + COCO | 192 px | 0.590 | 0.581 |
+| | 1,000 synthetic + COCO | 256x192 | 0.707 | 0.643 |
+| | 2,000 synthetic, two generators, + COCO | 256x192 | 0.700 | 0.708 |
 
-"Synthetic" here means far-object scene prompts through Qwen Image 2.1 Turbo, tone-matched,
-labeled by OWLv2 at threshold 0.3. Without quantization-aware training, plain int8 export
-loses 0.12-0.33 AP on backpack depending on the seed and erases cups (0.0001), so every deployed model goes through
-QAT.
+"Synthetic" means far-object scene prompts through Qwen Image 2.1 Turbo (and Z-Image Turbo
+where two generators are named), tone-matched and labeled by OWLv2 at threshold 0.3 (0.2 for
+person, whose boxes the teacher scores lower). Without quantization-aware training, plain int8
+export loses 0.12-0.33 AP on backpack depending on the seed and erases cups (0.0001), so every
+deployed model goes through QAT.
+
+Read these as development numbers: the data mixes, input shapes and detect thresholds were
+chosen on these same sessions. A session from a new place is the test that counts.
 
 On the board (Freenove ESP32-S3 N16R8, arduino-esp32 3.3.12): inference takes 448 ms at
-192 px and a full frame 1.09 s (JPEG decode 431 ms, resize 208 ms), with 3.65 MB of PSRAM
-still free. The model's output on the board is identical to the PC simulation of the int8
-graph.
+192x192 and a full frame 1.09 s (JPEG decode 431 ms, resize 208 ms), with 3.65 MB of PSRAM
+still free, and the model's output is identical to the PC simulation of the int8 graph.
+Inference time follows the pixel count, about 6.3 ms per million MACs, so 256x192 should take
+about 0.59 s and 320x256 about 0.99 s; those two shapes have not been run on the board yet.
 
 What moved the number, in order of size: matching the camera's object scale in the prompt
-(small, far-away objects), a larger student input, tone matching, and more images. What did
-not help or hurt: simulating the lens distortion, a camera-style LoRA (its gain was leakage
-from test photos), training on the camera photos themselves, a ReLU backbone, longer
-training. `CLAUDE.md` keeps the dated record of every experiment with its config and summary
-file.
+(small, far-away objects), the student's input resolution (the largest lever for cup and
+person), a teacher threshold that fits the prompt, tone matching, and more images. A 4:3
+input wastes none of the 4:3 camera frame on padding: 256x192 gives the accuracy of a
+256x256 model or better at three quarters of its compute. What did not help or hurt:
+simulating the lens distortion, a camera-style LoRA (its gain was leakage from test photos),
+training on the camera photos themselves, a ReLU backbone, longer training, Z-Image cups.
+`CLAUDE.md` keeps the dated record of every experiment with its config and summary file.
 
 ## Setup
 
@@ -196,10 +209,12 @@ input such as 256x192 has none. Cost follows the pixel count:
 | 256 (256x256) | 256x192 | 125 M | 2.36 MB | fits |
 | [256, 192] | 256x192 | 94 M | 1.77 MB | fits |
 | [288, 224] | 288x216 | 123 M | 2.32 MB | fits |
-| [320, 256] | 320x240 | 157 M | 2.95 MB | over the 150 M MAC limit |
+| [320, 256] | 320x240 | 157 M | 2.95 MB | fits (the limit is 158 M, one second of inference) |
+| 320 (320x320) | 320x240 | 196 M | 3.69 MB | does not fit |
 
 These are `tinyseek.train.budget` estimates. Only 128x128 and 192x192 have been timed on
-the board; no rectangular model has been run on it yet.
+the board; no rectangular model has been run on it yet. The shapes in use are 256x192 for
+backpack and person and 320x256 for cup, which needs the resolution most.
 
 Every tool reads the size from the run's `config.yaml`, so training, QAT, export, staging
 and the firmware need no other switch. An export records a square input as `input_size` in
