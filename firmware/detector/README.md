@@ -15,13 +15,26 @@ camera frame (SVGA JPEG, frozen sensor settings)
 Each prompt has its own model on the SD card. You can switch prompts at run time from the
 serial monitor or the web page, so there is nothing to reflash.
 
-**Status (2026-12-01):** builds and boots. Commit ddbcf19 compiled with arduino-esp32
-3.3.12 without errors or warnings (sketch 2,245,679 bytes, 71 % of the 3 MB app
-partition; globals 66,596 bytes), and on the board (ESP32-S3 rev v0.2, 8 MB PSRAM) it
-printed the boot and config lines, initialised the camera (8.15 MB of PSRAM free
-afterwards) and mounted the SD card. No model has run under this sketch yet: the card in
-that test had no models, so inference, prompt switching, replay and the web page are
-still open, as is every 4:3-input model (see "What is verified").
+**Status (2026-12-01):** builds, boots and runs the card's models from the camera.
+Commit ddbcf19 compiled with arduino-esp32 3.3.12 without errors or warnings (sketch
+2,245,679 bytes, 71 % of the 3 MB app partition; globals 66,596 bytes). On the board
+(ESP32-S3 rev v0.2, 8 MB PSRAM) with card v3 and the staged defaults, `backpack`
+(256x192), `person` (256x192), `cup` (320x256) and `backpack_192` all loaded and ran in
+INT8 with no warning or error, and prompt switching worked from the serial monitor. The
+4:3 inputs are therefore confirmed to load and run under esp-dl 3.3.11. Still open: a
+replay run to compare the board's detections with the PC, the web page, Wi-Fi and the
+speed switches (see "What is verified").
+
+| Model | Decode | Preprocess | Inference | Capture to boxes | PSRAM free after load |
+| --- | --- | --- | --- | --- | --- |
+| `backpack` 256x192 | 439 ms | 263 ms | 633 ms | 1.34 s | 5.05 MB |
+| `person` 256x192 | 439 ms | 263 ms | 648 ms | 1.35 s | 4.56 MB |
+| `cup` 320x256 | 439 ms | 303 ms | 1070 ms | 1.82 s | 4.00 MB |
+| `backpack_192` 192x192 | 439 ms | 227 ms | 466 ms | 1.14 s | 4.67 MB |
+
+Means over 13 to 39 camera frames with the first dropped; inference varies by under 1 %
+between frames. The internal heap stays at 162-173 KB free with a model loaded (largest
+block 45-55 KB) and dips to 88-99 KB during a load. Loading a model takes about 1.0 s.
 
 ## Contents
 
@@ -73,19 +86,18 @@ cd ~/Projects/tinyseek
 ```
 
 That is the card of 2026-11-29 (`detector_card_v3`). `backpack`, `person` and `cup` are the
-most accurate int8 models and use 4:3 inputs (256x192, 256x192 and 320x256), which have not
-run on the board yet. `backpack_192`, `person_192` and `cup_192` are the square 192x192
-models, the input shape `perf_eval_arduino` has already run. If a 4:3 model fails to load
-or misbehaves, type `prompt backpack_192` in the serial monitor and report the error line.
+most accurate int8 models and use 4:3 inputs (256x192, 256x192 and 320x256); all three
+loaded and ran on the board on 2026-12-01. `backpack_192`, `person_192` and `cup_192` are
+the square 192x192 models, kept as the faster option.
 
-| Model | Input | int8 AP@0.5 (held-out photos) | Detect threshold | Estimated inference |
+| Model | Input | int8 AP@0.5 (held-out photos) | Detect threshold | Inference on the board |
 | --- | --- | --- | --- | --- |
-| `backpack` | 256x192 | 0.494 | 0.35 | 0.59 s |
-| `person` | 256x192 | 0.724 | 0.35 | 0.59 s |
-| `cup` | 320x256 | 0.376 | 0.30 | 0.99 s |
-| `backpack_192` | 192x192 | 0.497 | 0.40 | 0.45 s (measured) |
-| `person_192` | 192x192 | 0.594 | 0.35 | 0.45 s |
-| `cup_192` | 192x192 | 0.180 | 0.35 | 0.45 s |
+| `backpack` | 256x192 | 0.494 | 0.35 | 0.63 s |
+| `person` | 256x192 | 0.724 | 0.35 | 0.65 s |
+| `cup` | 320x256 | 0.376 | 0.30 | 1.07 s |
+| `backpack_192` | 192x192 | 0.497 | 0.40 | 0.47 s |
+| `person_192` | 192x192 | 0.594 | 0.35 | not run (same shape as `backpack_192`) |
+| `cup_192` | 192x192 | 0.180 | 0.35 | not run (same shape as `backpack_192`) |
 
 - **Several prompts:** repeat `--model`. The prompt name comes from the run's
   `model_meta.json`; write `name=run_dir` to choose another name.
@@ -383,11 +395,17 @@ path, which perf_eval measured on 8 photos x 2 models x 3 runs.
   sdkconfig.h). For esp-dl, esp_http_server, WiFi, FreeRTOS and the Arduino core, the check
   used declarations copied from those sources.
 
-**Open until the first build and run:**
+**Settled by the first build and board run (2026-12-01):** the sketch compiles and links
+with the real core, including `esp_jpeg_decode` from `libespressif__esp_jpeg.a`; models
+load and run from the camera; esp-dl 3.3.11 loads and runs the 4:3 exports
+([1, 192, 256, 3] and [1, 256, 320, 3]); prompt switching works; and the 320x256 `cup`
+model leaves 4.00 MB of PSRAM free with the staged defaults.
 
-- (Done 2026-12-01: the sketch compiles and links with the real core, including
-  `esp_jpeg_decode` from `libespressif__esp_jpeg.a`, and boots.) Still open: a model
-  loading and running under this sketch.
+**Still open:**
+
+- That a 4:3 model's output on the board equals the PC simulation. A replay run
+  (`source=replay`, section 5) scored with `tinyseek.deploy.replay` answers it: the PC's
+  int8 AP@0.5 for `backpack` on the replay photos is 0.494.
 - Scaled decode (`decode_scale` 1-3) on the board gives the same pixels as the host
   TJpgDec. Same ROM code, but only scale 0 has been compared.
 - Timings of every switch, and whether `multicore=1` helps when `pipeline=1` or Wi-Fi is
@@ -395,13 +413,9 @@ path, which perf_eval measured on 8 photos x 2 models x 3 runs.
 - Internal heap with Wi-Fi on (the `after_wifi` and `after_web` lines).
 - `esp_new_jpeg` under this core (never run).
 - The web page on a phone over the board's AP.
-- A rectangular model on the board: that esp-dl 3.3.11 loads and runs an export whose
-  input is [1, 192, 256, 3] with output identical to the PC simulation, its inference time
-  and its memory. Only square models (128 and 192 px) have run on the board.
-- Memory with the 320x256 `cup` model. With the staged defaults (`pipeline=0`, Wi-Fi off) a
-  rough sum is about 6.4 MB of the 8 MB PSRAM; with `pipeline=1` (a second 1.44 MB frame
-  slot) and Wi-Fi it comes to about 8 MB, so loading may fail there. Watch the `after_load`
-  memory line the first time `cup` loads, and keep `pipeline=0` for it until that is known.
+- Memory with the 320x256 `cup` model when `pipeline=1` (a second 1.44 MB frame slot) or
+  Wi-Fi is on. With the staged defaults 4.00 MB of PSRAM stays free after it loads, so
+  there is room for the second slot, but that combination has not been run.
 
 **Do not put an all-int16 (`--quant w16a16`) model on the board.** esp-dl 3.3.11 has no
 int16 Resize (`dl::base::resize<int16_t>` is an empty function in its sources), and the

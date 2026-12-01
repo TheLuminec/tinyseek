@@ -29,7 +29,9 @@ from tinyseek.train.model import build_model
 # million MACs. The activation budget keeps roughly 2 MB of PSRAM free by that measurement
 # (a 256 px model, 2.36 MB, passes; 320 px, 3.69 MB, does not). The MAC budget is one second
 # of inference at the measured rate (1 s / 6.3 ms per million MACs); 320x256, 157 M MACs,
-# is the largest input that passes. Inputs larger than 192 px have not been run on the board yet.
+# is the largest input that passes. In the live detector sketch (2026-12-01) the rate is a little
+# higher, 6.6-6.8 ms per million MACs: 0.63 s at 256x192 and 1.07 s at 320x256, with 4.0 MB of
+# PSRAM still free after the 320x256 model loads.
 PSRAM_BYTES = 8 * 1024 * 1024
 ACTIVATION_BUDGET = 3 * 1024 * 1024
 WEIGHT_BUDGET = 3 * 1024 * 1024

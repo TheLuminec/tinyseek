@@ -48,11 +48,20 @@ deployed model goes through QAT.
 Read these as development numbers: the data mixes, input shapes and detect thresholds were
 chosen on these same sessions. A session from a new place is the test that counts.
 
-On the board (Freenove ESP32-S3 N16R8, arduino-esp32 3.3.12): inference takes 448 ms at
-192x192 and a full frame 1.09 s (JPEG decode 431 ms, resize 208 ms), with 3.65 MB of PSRAM
-still free, and the model's output is identical to the PC simulation of the int8 graph.
-Inference time follows the pixel count, about 6.3 ms per million MACs, so 256x192 should take
-about 0.59 s and 320x256 about 0.99 s; those two shapes have not been run on the board yet.
+On the board (Freenove ESP32-S3 N16R8, arduino-esp32 3.3.12), the live detector sketch
+running from the camera takes per frame (2026-12-01):
+
+| Model | Inference | Whole frame, capture to boxes | PSRAM free |
+|---|---|---|---|
+| backpack, 256x192 | 0.63 s | 1.34 s | 5.05 MB |
+| person, 256x192 | 0.65 s | 1.35 s | 4.56 MB |
+| cup, 320x256 | 1.07 s | 1.82 s | 4.00 MB |
+| backpack, 192x192 | 0.47 s | 1.14 s | 4.67 MB |
+
+JPEG decode (0.44 s) and resizing (0.23-0.30 s) make up the rest of each frame. Inference
+follows the pixel count, at 6.6-6.8 ms per million MACs in the live sketch. For the square
+192x192 model the board's output was shown identical to the PC simulation of the int8 graph
+(2026-11-16); the same comparison for the 4:3 models is still to be run.
 
 What moved the number, in order of size: matching the camera's object scale in the prompt
 (small, far-away objects), the student's input resolution (the largest lever for cup and
@@ -209,12 +218,13 @@ input such as 256x192 has none. Cost follows the pixel count:
 | 256 (256x256) | 256x192 | 125 M | 2.36 MB | fits |
 | [256, 192] | 256x192 | 94 M | 1.77 MB | fits |
 | [288, 224] | 288x216 | 123 M | 2.32 MB | fits |
-| [320, 256] | 320x240 | 157 M | 2.95 MB | fits (the limit is 158 M, one second of inference) |
+| [320, 256] | 320x240 | 157 M | 2.95 MB | fits (the limit is 158 M) |
 | 320 (320x320) | 320x240 | 196 M | 3.69 MB | does not fit |
 
-These are `tinyseek.train.budget` estimates. Only 128x128 and 192x192 have been timed on
-the board; no rectangular model has been run on it yet. The shapes in use are 256x192 for
-backpack and person and 320x256 for cup, which needs the resolution most.
+These are `tinyseek.train.budget` estimates. Timed on the board so far: 128x128, 192x192,
+256x192 and 320x256 (see the results section); 320x256 comes to 1.07 s of inference, a
+little over the one second the MAC limit was meant to stand for. The shapes in use are
+256x192 for backpack and person and 320x256 for cup, which needs the resolution most.
 
 Every tool reads the size from the run's `config.yaml`, so training, QAT, export, staging
 and the firmware need no other switch. An export records a square input as `input_size` in
