@@ -59,9 +59,14 @@ running from the camera takes per frame (2026-12-01):
 | backpack, 192x192 | 0.47 s | 1.14 s | 4.67 MB |
 
 JPEG decode (0.44 s) and resizing (0.23-0.30 s) make up the rest of each frame. Inference
-follows the pixel count, at 6.6-6.8 ms per million MACs in the live sketch. For the square
-192x192 model the board's output was shown identical to the PC simulation of the int8 graph
-(2026-11-16); the same comparison for the 4:3 models is still to be run.
+follows the pixel count, at 6.6-6.8 ms per million MACs in the live sketch.
+
+The board computes what the PC simulation predicts. Replaying the 227 held-out backpack
+photos from the SD card through the board gives AP@0.5 0.480, and the PC's copy of the same
+path (the board's JPEG decoder, resize and int8 graph) gives identical detections on 225
+photos and the same 0.480; the other two differ only in which of several tied lowest-score
+boxes is kept. The 0.494 in the table above is the same model fed by Pillow's JPEG decoder
+on the PC, so about 0.014 of it does not survive the board's decoder.
 
 What moved the number, in order of size: matching the camera's object scale in the prompt
 (small, far-away objects), the student's input resolution (the largest lever for cup and

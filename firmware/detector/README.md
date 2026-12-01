@@ -21,9 +21,10 @@ Commit ddbcf19 compiled with arduino-esp32 3.3.12 without errors or warnings (sk
 (ESP32-S3 rev v0.2, 8 MB PSRAM) with card v3 and the staged defaults, `backpack`
 (256x192), `person` (256x192), `cup` (320x256) and `backpack_192` all loaded and ran in
 INT8 with no warning or error, and prompt switching worked from the serial monitor. The
-4:3 inputs are therefore confirmed to load and run under esp-dl 3.3.11. Still open: a
-replay run to compare the board's detections with the PC, the web page, Wi-Fi and the
-speed switches (see "What is verified").
+4:3 inputs are therefore confirmed to load and run under esp-dl 3.3.11, and a replay run
+of the 227 held-out backpack photos gave the same detections as the PC simulation (AP@0.5
+0.480 on the board). Still open: the web page, Wi-Fi and the speed switches (see "What is
+verified").
 
 | Model | Decode | Preprocess | Inference | Capture to boxes | PSRAM free after load |
 | --- | --- | --- | --- | --- | --- |
@@ -401,11 +402,16 @@ load and run from the camera; esp-dl 3.3.11 loads and runs the 4:3 exports
 ([1, 192, 256, 3] and [1, 256, 320, 3]); prompt switching works; and the 320x256 `cup`
 model leaves 4.00 MB of PSRAM free with the staged defaults.
 
+**Settled by the replay run (2026-12-01, `results/run_002`):** the board ran all 227
+held-out backpack photos through `backpack` (256x192) with no failures and scores AP@0.5
+0.480. The PC's detections through the same path (host TJpgDec, the same resize, the
+simulated int8 graph) are identical on 225 photos and differ on the other 2 only in which
+of several boxes tied at the lowest kept score is kept; the PC copy scores 0.480 as well.
+So a 4:3 model computes on the board exactly what the PC simulation predicts. The PC's
+0.494 uses Pillow's JPEG decoder; the 0.014 difference is the decoder, not the model.
+
 **Still open:**
 
-- That a 4:3 model's output on the board equals the PC simulation. A replay run
-  (`source=replay`, section 5) scored with `tinyseek.deploy.replay` answers it: the PC's
-  int8 AP@0.5 for `backpack` on the replay photos is 0.494.
 - Scaled decode (`decode_scale` 1-3) on the board gives the same pixels as the host
   TJpgDec. Same ROM code, but only scale 0 has been compared.
 - Timings of every switch, and whether `multicore=1` helps when `pipeline=1` or Wi-Fi is
