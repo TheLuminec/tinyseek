@@ -15,10 +15,13 @@ camera frame (SVGA JPEG, frozen sensor settings)
 Each prompt has its own model on the SD card. You can switch prompts at run time from the
 serial monitor or the web page, so there is nothing to reflash.
 
-**Status:** not yet built or run on a board. Every API was checked against the sources
-that arduino-esp32 3.3.12 ships (see "What is verified"), and the C++ passes a syntax
-check against headers taken from those sources. The defaults use the same code path that
-perf_eval_arduino has already run on the board.
+**Status (2026-12-01):** builds and boots. Commit ddbcf19 compiled with arduino-esp32
+3.3.12 without errors or warnings (sketch 2,245,679 bytes, 71 % of the 3 MB app
+partition; globals 66,596 bytes), and on the board (ESP32-S3 rev v0.2, 8 MB PSRAM) it
+printed the boot and config lines, initialised the camera (8.15 MB of PSRAM free
+afterwards) and mounted the SD card. No model has run under this sketch yet: the card in
+that test had no models, so inference, prompt switching, replay and the web page are
+still open, as is every 4:3-input model (see "What is verified").
 
 ## Contents
 
@@ -382,8 +385,9 @@ path, which perf_eval measured on 8 photos x 2 models x 3 runs.
 
 **Open until the first build and run:**
 
-- The sketch compiles and links with the real core, including `esp_jpeg_decode` from
-  `libespressif__esp_jpeg.a`. The core's `ld_libs` lists it, but no build has run.
+- (Done 2026-12-01: the sketch compiles and links with the real core, including
+  `esp_jpeg_decode` from `libespressif__esp_jpeg.a`, and boots.) Still open: a model
+  loading and running under this sketch.
 - Scaled decode (`decode_scale` 1-3) on the board gives the same pixels as the host
   TJpgDec. Same ROM code, but only scale 0 has been compared.
 - Timings of every switch, and whether `multicore=1` helps when `pipeline=1` or Wi-Fi is
