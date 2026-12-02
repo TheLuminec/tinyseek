@@ -144,6 +144,8 @@ async function ask(name){
     msg.textContent=r.message+(r.ok?'':'  On the card: '+((r.available||[]).join(', ')||'none'));
     if(r.ok){active=r.prompt||name.trim().toLowerCase();$('prompt').textContent=active;$('name').value=''}
     if(r.available)chips(r.available);
+    const shown=msg.textContent;
+    if(r.ok)setTimeout(()=>{if(msg.textContent===shown)msg.textContent=''},3000);
   }catch(e){msg.className='err';msg.textContent='no answer from the board'}
 }
 $('form').onsubmit=e=>{e.preventDefault();const v=$('name').value;if(v.trim())ask(v)};
