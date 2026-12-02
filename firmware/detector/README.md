@@ -430,15 +430,22 @@ Check these the first time, in this order, and stop at the first that fails:
 - **`pipeline=1`** last: it holds a second frame in PSRAM. With `cup` (4.0 MB free at the
   defaults) there is room, but it has not been run.
 
-**Tested on the board (2026-12-02, hotspot, default speed settings):** the board joins, the
-page shows the frame, boxes, buttons and timing bar, and switching between `backpack`,
-`person` and `cup` from the page works. With the page open a frame takes 1.35-1.39 s for
-`backpack` and `person` and 1.84 s for `cup`.
+**Tested on the board (2026-12-02, hotspot):** the board joins, the page shows the frame,
+boxes, buttons and timing bar, and switching between `backpack`, `person` and `cup` from
+the page works. With the page open a frame takes:
+
+| Settings | `backpack` | `person` | `cup` |
+| --- | --- | --- | --- |
+| defaults | 1.37 s | 1.38 s | 1.85 s |
+| `decode_scale=1`, `resize=bilinear` | 1.08 s | 1.09 s | 1.55 s |
+
+`pipeline=1` has not been run yet. If the first `wifi` line says `"connected":false` (the
+hotspot was slow to answer), wait a little and type `status` to read the address.
 
 **Internal memory is the thing to watch.** Loading a model dips the internal heap by about
 140 KB for a moment. With Wi-Fi on that leaves about 30 KB at the lowest point (it was 88 KB
-with Wi-Fi off), and the largest free block afterwards is 20-32 KB. Five switches in a row
-worked. For the demo: reset the board shortly before, keep `internal_kb=0`, and leave
+with Wi-Fi off), and the largest free block afterwards is 20-32 KB. Fifteen switches in a
+row worked, with the low point settling at about 30 KB. For the demo: reset the board shortly before, keep `internal_kb=0`, and leave
 `pipeline=1` off unless a test of ten or more switches with it shows the `internal_min_free`
 figure staying above about 20 KB.
 
