@@ -376,31 +376,55 @@ hurts `cup`. Their speed on the board is still to be measured.
 
 ## 7. Live demo
 
-The board is its own Wi-Fi access point and serves the page, so the room's network does not
-matter. On the card, in `/tinyseek/config.txt`:
+The board joins a phone hotspot and serves the page; the laptop joins the same hotspot, so
+the room's network does not matter. On the card, in `/tinyseek/config.txt`:
 
 ```
 prompt=backpack
 source=camera
-wifi=ap
-ap_ssid=tinyseek
-ap_password=<8 to 63 characters, set on the card only>
+wifi=sta
+wifi_ssid=<the hotspot's name>
+wifi_password=<its password, on the card only>
 decode_scale=1
 resize=bilinear
 pipeline=1
 ```
 
-1. Power the board (USB power bank or the laptop) and wait for the model line on Serial,
-   about 6 s after reset.
-2. Join the `tinyseek` network on the laptop and open `http://192.168.4.1/`. The laptop has
-   no internet while it is on the board's network, so keep the slides local.
-3. Type a prompt or press its button; a switch takes about 1 s.
+Hotspot settings that matter:
+
+- **2.4 GHz.** The ESP32-S3 has no 5 GHz radio. On an iPhone turn on "Maximize
+  Compatibility"; on Android set the hotspot band to 2.4 GHz.
+- **A plain name.** Give the hotspot a name of plain letters and digits. The default
+  "<name>'s iPhone" contains a curly apostrophe that is easy to mistype in `config.txt`.
+- **Keep the hotspot screen open on an iPhone** until the board has joined; it stops
+  advertising the network when the screen is left.
+
+Then:
+
+1. Turn the hotspot on, power the board (from the laptop, so Serial is there too) and wait
+   for the model line, about 6 s after reset.
+2. Read the address from the `wifi` line on Serial (`"ip":"..."`); typing `status` prints it
+   again. The address can change between sessions, so read it each time.
+3. Join the hotspot on the laptop and open `http://<that address>/`. Press `f` for full
+   screen.
+4. Press a detector's button, or type a prompt and press Detect; a switch takes about 1 s.
+
+The page is laid out for a projector: the camera frame with its boxes on the left, and on
+the right the prompt, whether it is in view, the detectors on the card, and where the time
+per frame goes. To see it without a board, with the card's replay photos and the board's
+own results from a replay run:
+
+```bash
+~/.venvs/tinyseek/bin/python -m tinyseek.deploy.page_preview --card runs/deploy/detector_card_v3 \
+    --results runs/deploy/detector_card_v3/results/run_002
+```
 
 Check these the first time, in this order, and stop at the first that fails:
 
-- **Wi-Fi with the defaults** (`wifi=ap` only): the `after_wifi`, `after_web` and
-  `after_load` memory lines. The internal heap is the limit: about 165 KB is free with a
-  model loaded and Wi-Fi off, and Wi-Fi with the server is expected to take 40-70 KB.
+- **Wi-Fi with the defaults** (the three `wifi` lines only): the `wifi` line shows
+  `"connected":true`, then the `after_wifi`, `after_web` and `after_load` memory lines.
+  The internal heap is the limit: about 165 KB is free with a model loaded and Wi-Fi off,
+  and Wi-Fi with the server is expected to take 40-70 KB.
 - **The page**: the frame with boxes, the prompt buttons, a switch between all three.
 - **`decode_scale=1` and `resize=bilinear`**: the `dec` and `pre` times in the frame line.
 - **`pipeline=1`** last: it holds a second frame in PSRAM. With `cup` (4.0 MB free at the
