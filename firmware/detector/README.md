@@ -360,6 +360,56 @@ the loop is bound by inference (about 390-450 ms), so roughly 2 frames per secon
 192 px. Adding `multicore=1` may give more, or may lose against the core-0 capture task.
 Measure it.
 
+**What switches 1 and 2 cost in accuracy** (measured 2026-12-01 on the PC with the
+bit-exact copy of the board path, the card's three main models on their held-out photos;
+AP@0.5):
+
+| Model | default | `decode_scale=1` | `decode_scale=1`, `resize=bilinear` | `decode_scale=2` | `decode_scale=2`, `resize=bilinear` |
+| --- | --- | --- | --- | --- | --- |
+| `backpack` 256x192 | 0.480 | 0.493 | 0.509 | 0.476 | 0.472 |
+| `person` 256x192 | 0.682 | 0.712 | 0.714 | 0.729 | 0.742 |
+| `cup` 320x256 | 0.375 | 0.385 | 0.387 | 0.350 | 0.341 |
+
+Half-size decoding costs nothing on any of the three (it is slightly better on all of
+them), so `decode_scale=1` with `resize=bilinear` is the setting to use; quarter size
+hurts `cup`. Their speed on the board is still to be measured.
+
+## 7. Live demo
+
+The board is its own Wi-Fi access point and serves the page, so the room's network does not
+matter. On the card, in `/tinyseek/config.txt`:
+
+```
+prompt=backpack
+source=camera
+wifi=ap
+ap_ssid=tinyseek
+ap_password=<8 to 63 characters, set on the card only>
+decode_scale=1
+resize=bilinear
+pipeline=1
+```
+
+1. Power the board (USB power bank or the laptop) and wait for the model line on Serial,
+   about 6 s after reset.
+2. Join the `tinyseek` network on the laptop and open `http://192.168.4.1/`. The laptop has
+   no internet while it is on the board's network, so keep the slides local.
+3. Type a prompt or press its button; a switch takes about 1 s.
+
+Check these the first time, in this order, and stop at the first that fails:
+
+- **Wi-Fi with the defaults** (`wifi=ap` only): the `after_wifi`, `after_web` and
+  `after_load` memory lines. The internal heap is the limit: about 165 KB is free with a
+  model loaded and Wi-Fi off, and Wi-Fi with the server is expected to take 40-70 KB.
+- **The page**: the frame with boxes, the prompt buttons, a switch between all three.
+- **`decode_scale=1` and `resize=bilinear`**: the `dec` and `pre` times in the frame line.
+- **`pipeline=1`** last: it holds a second frame in PSRAM. With `cup` (4.0 MB free at the
+  defaults) there is room, but it has not been run.
+
+If something misbehaves on the day: remove the speed lines first (the defaults are the
+tested path), then fall back to `wifi=off` with the Serial monitor, where every frame
+prints its detections. Record a screen capture of the working page beforehand.
+
 **PC side of the pixel-changing switches.** `tinyseek.deploy.reference.board_input(jpeg,
 size, exponent, mode)` returns the int8 tensor the board computes for each mode ("full",
 "half", "quarter", "eighth", each optionally with "_bilinear"), with the letterbox in frame
